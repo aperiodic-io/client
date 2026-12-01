@@ -999,6 +999,40 @@ def test_truncated_replay_is_followed_up_from_the_next_bar(server):
     assert follow_up["channels"][0]["symbols"] == [SYMBOL]
 
 
+# The server holds a channel from its oldest bar on: right after its retention
+# is raised, a replay asked for 10 h back starts an hour ago, and `missing`
+# lists only the gaps after that.
+def test_a_replay_starting_after_since_warns_of_the_bars_before_it(server):
+    since = BAR_MS - 10 * 3_600_000
+
+    def script(ws, names):
+        ws.send(_replay(OHLCV, BAR_MS, {"symbol": SYMBOL, "time": BAR_MS * 1000}))
+        ws.send(_replayed(OHLCV, BAR_MS, BAR_MS))
+        ws.send(_row(OHLCV, 2))
+
+    server.scripts = [script]
+    stream = _stream(server, since=datetime.fromtimestamp(since / 1000, UTC))
+
+    with pytest.warns(StreamWarning, match="does not hold the bars in between"):
+        _take(stream, 2)
+
+
+def test_a_replay_from_the_bar_asked_for_does_not_warn(server, recwarn):
+    # 30 s into a bar: the replay starts at the next bar boundary.
+    since = BAR_MS - 30_000
+
+    def script(ws, names):
+        ws.send(_replay(OHLCV, BAR_MS, {"symbol": SYMBOL, "time": BAR_MS * 1000}))
+        ws.send(_replayed(OHLCV, BAR_MS, BAR_MS))
+        ws.send(_row(OHLCV, 2))
+
+    server.scripts = [script]
+
+    _take(_stream(server, since=datetime.fromtimestamp(since / 1000, UTC)), 2)
+
+    assert not [w for w in recwarn if issubclass(w.category, StreamWarning)]
+
+
 def test_an_unavailable_replay_is_asked_once_more_then_warns(server, no_busy_pause):
     follow_ups: list[dict] = []
 

@@ -357,6 +357,9 @@ class Stream:
         # refusal. A drop resumes from here, not from the newest live row,
         # which comes before the replay has caught up.
         self._replay_from: dict[str, int] = {}
+        # The `since` each channel's latest replay request asked for: a replay
+        # that starts later did not cover the bars in between.
+        self._replay_asked: dict[str, int] = {}
         # Channels whose `replayed` has not come yet. Follow-ups wait for all
         # of them, so one replay runs at a time and none is refused for
         # exceeding the server's replays per connection.
@@ -617,6 +620,7 @@ class Stream:
             if isinstance(channel, dict) and "since" in channel:
                 name = _channel_name(channel)
                 self._replay_from[name] = channel["since"]
+                self._replay_asked[name] = channel["since"]
                 self._awaiting.add(name)
         # A `replayed` can fail to come (the server drops the channel): never
         # hold the follow-ups longer than this.
@@ -764,6 +768,8 @@ class Stream:
         )
         self.replays.append(replay)
         self._awaiting.discard(channel)
+        if not replay.unavailable:
+            self._warn_if_replay_starts_late(channel, frame.get("from"))
         if replay.unavailable:
             if self._retry_unavailable(channel):
                 return
@@ -784,6 +790,28 @@ class Stream:
             self._continue_replay(channel, frame)
         else:
             self._finish_replay(channel)
+
+    def _warn_if_replay_starts_late(self, channel: str, start: Any) -> None:
+        """Say so when the replay starts after the ``since`` asked for.
+
+        The server holds a channel's bars from its oldest one on: after its
+        retention is raised, or on a new channel, the bars before ``from`` were
+        never held, and ``missing`` only lists gaps from ``from`` on.
+        """
+        since = self._replay_asked.get(channel)
+        step = REPLAY_STEPS_MS.get(channel.rsplit(".", 1)[-1])
+        if not isinstance(start, int) or since is None or step is None:
+            return
+        first_bar = -(-since // step) * step
+        if start > first_bar:
+            warnings.warn(
+                f"The replay of {channel} starts at {_from_ms(start):%Y-%m-%d %H:%M} "
+                f"UTC, after the {_from_ms(first_bar):%Y-%m-%d %H:%M} UTC asked for: "
+                "the server does not hold the bars in between. Fetch them from the "
+                "REST endpoints once their day's file is out.",
+                StreamWarning,
+                stacklevel=3,
+            )
 
     def _retry_unavailable(self, channel: str) -> bool:
         """Ask once more for a replay the server could not read in time."""
