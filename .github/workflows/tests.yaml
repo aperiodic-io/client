@@ -32,8 +32,13 @@ jobs:
           - pandas
           - polars-preinstalled
 
-    runs-on: ${{ matrix.os }}
+    # The matrix keeps `celesto-memory` as the Linux label so check names
 
+    # stay the same; a re-run, or the CI_RUNNER variable while Celesto is
+
+    # down, runs it on Ubicloud instead.
+
+    runs-on: ${{ matrix.os == 'celesto-memory' && (github.run_attempt > 1 && 'ubicloud-standard-2' || vars.CI_RUNNER || 'celesto-memory') || matrix.os }}
     steps:
       - name: checkout
         uses: actions/checkout@v3
@@ -87,7 +92,7 @@ jobs:
   # tests/pyodide_smoke/smoke.js for the checks.
   # ---------------------------------------------------------------------------
   pyodide-smoke:
-    runs-on: celesto-memory
+    runs-on: ${{ github.run_attempt > 1 && 'ubicloud-standard-2' || vars.CI_RUNNER || 'celesto-memory' }}
     steps:
       - uses: actions/checkout@v3
 
