@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: celesto-memory
+    runs-on: ${{ github.run_attempt > 1 && 'ubicloud-standard-2' || vars.CI_RUNNER || 'celesto-memory' }}
     steps:
       - uses: actions/checkout@v4
         with:
