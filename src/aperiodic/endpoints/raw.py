@@ -12,7 +12,7 @@ import asyncio
 import os
 import warnings
 from calendar import monthrange
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -512,10 +512,13 @@ async def download_raw_async(
 
     Files land in ``output_dir/{dataset}/exchange=…/symbol=…/year=…/month=…
     [/day=…]/data.parquet``, the bucket's own layout: one file per month of
-    history, one per day from 2026-08-01. Monthly files are written whole, so
-    they can reach past the range; filter on ``exchange_timestamp`` when
-    reading. A file that already exists with the expected size is skipped
-    unless ``overwrite=True``. Read the folder with a glob, e.g.
+    history, one per day from 2026-08-01, and one per closed month the range
+    covers whole once that month has been compacted. Monthly files are written
+    whole, so they can reach past the range; filter on ``exchange_timestamp``
+    when reading. A file that already exists with the expected size is skipped
+    unless ``overwrite=True``. A month's file replaces that month's day files
+    already on disk, and a day already held by its month's file on disk is not
+    downloaded again, so every row is on disk once. Read the folder with a glob, e.g.
     ``pl.scan_parquet(f"{output_dir}/**/data.parquet")``.
 
     CPython only (needs httpx).
@@ -554,10 +557,18 @@ async def download_raw_async(
         )
         for file in files
     ]
+    # A day whose month's own file is already on disk is in that file (the API
+    # serves a closed month the range covers whole as one compacted file).
+    held = {
+        file["period"]: _month_file_of(path)
+        for file, path in planned
+        if _is_day(file) and _month_file_of(path).exists()
+    }
     pending = [
         (file, path)
         for file, path in planned
-        if overwrite or not (path.exists() and path.stat().st_size == file["size"])
+        if file["period"] not in held
+        and (overwrite or not (path.exists() and path.stat().st_size == file["size"]))
     ]
 
     semaphore = asyncio.Semaphore(max_concurrent)
@@ -588,7 +599,28 @@ async def download_raw_async(
     finally:
         progress.close()
 
-    return [path for _, path in planned]
+    for file, path in planned:
+        if not _is_day(file):
+            _remove_days_of(path)
+    return list(dict.fromkeys(held.get(file["period"], path) for file, path in planned))
+
+
+def _is_day(file: RawFileInfo) -> bool:
+    return _period_parts(file["period"])[2] is not None
+
+
+def _month_file_of(day_path: Path) -> Path:
+    """``…/month=MM/day=DD/data.parquet`` → ``…/month=MM/data.parquet``."""
+    return day_path.parent.parent / "data.parquet"
+
+
+def _remove_days_of(month_path: Path) -> None:
+    """Delete day files the month's file at ``month_path`` now holds, downloaded
+    before the month was compacted: a ``**/data.parquet`` glob would read both."""
+    for day in month_path.parent.glob("day=*/data.parquet"):
+        day.unlink()
+        with suppress(OSError):
+            day.parent.rmdir()
 
 
 def download_raw(

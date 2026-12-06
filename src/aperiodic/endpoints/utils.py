@@ -90,9 +90,9 @@ async def _download_file(
 
     Files are downloaded concurrently and complete out of order, so each one
     carries the key it must be concatenated by. Monthly files have no ``day``
-    and sort ahead of the same month's daily files — which is also their
-    chronological order, since a month is only served as a monthly file for the
-    days before the daily cutover.
+    and sort ahead of the same month's daily files. A response never holds both
+    for one month: a month is served as one file before the daily cutover, and
+    after it only when the range covers it whole and it has been compacted.
     """
     year, month, raw = await download_parquet_bytes(
         file_info["url"],

@@ -71,6 +71,11 @@ FILES = {
         ["2025-06-01T00:00:01", "2025-06-15T12:00:00", "2025-06-30T23:00:00"]
     ),
     "2025-07": _parquet(["2025-07-01T00:00:00", "2025-07-02T10:00:00"]),
+    # From 2026-08 the API serves days, and a closed month the range covers whole
+    # as the month's own (compacted) file.
+    "2026-08": _parquet(["2026-08-01T00:00:00", "2026-08-02T00:00:00"]),
+    "2026-08-01": _parquet(["2026-08-01T00:00:00"]),
+    "2026-08-02": _parquet(["2026-08-02T00:00:00"]),
 }
 
 
@@ -340,6 +345,57 @@ async def test_download_raw_skips_files_with_the_right_size(router, tmp_path):
         overwrite=True,
     )
     assert files.call_count == 3
+
+
+def _put(root, period: str):
+    path = raw_file_path(
+        root, dataset="trades", exchange="binance-futures", symbol=SYMBOL, period=period
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(FILES[period])
+    return path
+
+
+async def test_a_compacted_month_replaces_the_days_downloaded_before(router, tmp_path):
+    # Read with a `**/data.parquet` glob, the month's file next to its days
+    # would count every row twice.
+    days = [_put(tmp_path, "2026-08-01"), _put(tmp_path, "2026-08-02")]
+    router.get(f"{BASE}/data/raw/trades").mock(
+        return_value=httpx.Response(200, json=_listing(["2026-08"]))
+    )
+    _serve_files(router)
+
+    paths = await download_raw_async(
+        **PARAMS,
+        start_date=date(2026, 8, 1),
+        end_date=date(2026, 8, 31),
+        output_dir=tmp_path,
+    )
+
+    assert [p.relative_to(tmp_path).as_posix() for p in paths] == [
+        f"trades/exchange=binance-futures/symbol={SYMBOL}/year=2026/month=08/data.parquet",
+    ]
+    assert not any(day.exists() for day in days)
+    assert sorted(tmp_path.rglob("*.parquet")) == paths
+
+
+async def test_days_of_a_month_already_on_disk_are_not_downloaded_again(router, tmp_path):
+    month = _put(tmp_path, "2026-08")
+    router.get(f"{BASE}/data/raw/trades").mock(
+        return_value=httpx.Response(200, json=_listing(["2026-08-01", "2026-08-02"]))
+    )
+    files = _serve_files(router)
+
+    paths = await download_raw_async(
+        **PARAMS,
+        start_date=date(2026, 8, 1),
+        end_date=date(2026, 8, 2),
+        output_dir=tmp_path,
+    )
+
+    assert files.call_count == 0
+    assert paths == [month]
+    assert sorted(tmp_path.rglob("*.parquet")) == [month]
 
 
 async def test_download_raw_refreshes_an_expired_url(router, tmp_path):
