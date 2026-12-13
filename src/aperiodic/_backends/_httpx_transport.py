@@ -44,7 +44,7 @@ class APIError(Exception):
     """Exception raised when the API returns an error.
 
     ``code`` is the machine-readable reason some responses carry, e.g.
-    ``"raw_not_in_plan"`` or ``"range_too_long"`` on raw data requests.
+    ``"range_too_long"``.
     """
 
     def __init__(
@@ -218,7 +218,7 @@ async def _handle_api_error(response: httpx.Response) -> None:
             message="Authorization Required", status_code=response.status_code
         )
     if response.status_code == 403:
-        # A 403 can carry a reason (e.g. `raw_not_in_plan`); keep it.
+        # A 403 can carry a reason (e.g. `range_too_long`); keep it.
         body = _json_or_none(response)
         raise APIError(
             message=(body or {}).get("error", "Forbidden"),

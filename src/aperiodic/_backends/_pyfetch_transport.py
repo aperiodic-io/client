@@ -105,7 +105,7 @@ class APIError(Exception):
     """Exception raised when the API returns an error.
 
     ``code`` is the machine-readable reason some responses carry, e.g.
-    ``"raw_not_in_plan"`` or ``"range_too_long"`` on raw data requests.
+    ``"range_too_long"``.
     """
 
     def __init__(
