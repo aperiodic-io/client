@@ -75,6 +75,9 @@ async def _fetch_presigned_urls(
         "symbol": symbol,
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
+        # A compacted month as one file instead of ~30: files are read into
+        # memory, so nothing saved earlier can sit next to it.
+        "monthly_files": "true",
     }
     headers = get_headers(api_key)
 
