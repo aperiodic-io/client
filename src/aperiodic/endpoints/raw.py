@@ -168,6 +168,9 @@ class _RawRequest:
                     "symbol": self.symbol,
                     "start_date": window_start.isoformat(),
                     "end_date": window_end.isoformat(),
+                    # A compacted month as one file: download_raw keeps every
+                    # row on disk once even next to days saved earlier.
+                    "monthly_files": "true",
                 },
                 headers=headers,
             )
