@@ -54,33 +54,6 @@ class SymbolsResponse(TypedDict):
     bucket: str
 
 
-# Raw per-tick datasets (Prime + Raw plan), served on every venue.
-RawDataset = Literal[
-    "trades",
-    "quotes",
-    "mark_price",
-    "index_price",
-    "funding_rate",
-]
-
-
-class RawFileInfo(TypedDict):
-    # "YYYY-MM" for a monthly file, "YYYY-MM-DD" for a daily one.
-    period: str
-    url: str
-    size: int
-
-
-class RawFilesResponse(TypedDict):
-    dataset: str
-    exchange: str
-    symbol: str
-    schema_version: int
-    expires_in: int
-    files: list[RawFileInfo]
-    missing_periods: list[str]
-
-
 class StreamChannel(TypedDict):
     """One live channel, the object form of ``"dataset.exchange.interval"``.
 
